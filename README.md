@@ -1,5 +1,9 @@
 # Indra OCR API
 
+[![GitHub](https://img.shields.io/badge/GitHub-Wereling1992%2Findra--ocr--api-blue?logo=github)](https://github.com/Wereling1992/indra-ocr-api)
+[![Docker Pulls](https://img.shields.io/docker/pulls/wereling1992/indra-ocr-api)](https://hub.docker.com/r/wereling1992/indra-ocr-api)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 Lightweight **CPU-only** OCR API powered by the official [indra-ocr](https://github.com/datalab-to/indra) (Datalab) + FastAPI.
 
 Turn images & PDFs into **Markdown**, plain text, or structured JSON (with line boxes + layout blocks).
