@@ -8,6 +8,8 @@ Turn images and PDFs into Markdown, plain text, or structured JSON, powered by t
 - **Data source:** the files you upload stay on your own server; the model runs locally inside the container and no cloud service is called while a request is handled
 - **Runs as:** a standalone Docker container on CPU only, with the model already baked into the image
 
+Documentation is also available in [繁體中文](README.zh-HK.md).
+
 ## Features
 
 - **Official engine:** wraps the official Python `indra-ocr` package instead of reimplementing it.
