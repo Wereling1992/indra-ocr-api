@@ -5,6 +5,7 @@ Official Python indra-ocr + FastAPI
 
 import os
 import tempfile
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,8 +20,13 @@ THREADS = int(os.getenv("INDRA_THREADS", "4"))
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "20"))
 MAX_PAGES = int(os.getenv("MAX_PAGES", "50"))
 
+# mode is a plain attribute on the Converter, so one shared converter can serve
+# auto / ocr / text per request as long as every convert() is serialised.
+DEFAULT_MODE = "auto"
+
 # Global converter (loaded once at startup)
 converter: Optional[indra_ocr.Converter] = None
+converter_lock = threading.Lock()
 
 
 @asynccontextmanager
@@ -39,7 +45,7 @@ app = FastAPI(
     title="Indra OCR API",
     description="Lightweight CPU OCR powered by official indra-ocr (Datalab). "
                 "Supports images & PDFs → markdown / text / structured JSON.",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -116,6 +122,26 @@ def _serialize_page(idx: int, page) -> PageOut:
     )
 
 
+def convert_with_mode(conv, path: str, mode: str = DEFAULT_MODE, max_pages: int = 0) -> list[PageOut]:
+    """Run ``conv.convert`` with ``mode`` set, restoring the previous mode afterwards.
+
+    ``mode`` lives on the Converter instance and ``convert`` is a generator, so the
+    mode must stay set for the whole iteration. Callers serialise with
+    ``converter_lock``."""
+    previous = conv.mode
+    conv.mode = mode
+    try:
+        return [_serialize_page(idx, page) for idx, page in conv.convert(path, max_pages=max_pages)]
+    finally:
+        conv.mode = previous
+
+
+def run_convert(conv, path: str, mode: str = DEFAULT_MODE, max_pages: int = 0) -> list[PageOut]:
+    """One OCR job at a time: the shared converter's mode is per-request state."""
+    with converter_lock:
+        return convert_with_mode(conv, path, mode, max_pages)
+
+
 ALLOWED_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".pdf"}
 
 # Magic-byte signatures for when filename has no extension (common with n8n)
@@ -183,7 +209,7 @@ async def health():
 
 
 @app.post("/ocr", response_model=OCRResponse)
-async def ocr(
+def ocr(
     file: UploadFile = File(..., description="Image or PDF file"),
     format: Literal["md", "text", "json"] = Form("md"),
     mode: Literal["auto", "ocr", "text"] = Form("auto"),
@@ -195,11 +221,14 @@ async def ocr(
     - **format**: `md` (markdown), `text`, or `json` (full structured)
     - **mode**: `auto` (use PDF text layer when reliable), `ocr` (force OCR), `text` (text layer only)
     - **max_pages**: limit pages for multi-page PDFs
+
+    Sync `def` on purpose: FastAPI runs it in a worker thread, so a long OCR job
+    does not block the event loop and /health keeps answering.
     """
     if converter is None:
         raise HTTPException(status_code=503, detail="Model not ready yet")
 
-    content = await file.read()
+    content = file.file.read()
     if len(content) > MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(
             status_code=413,
@@ -218,11 +247,9 @@ async def ocr(
     pages_out: list[PageOut] = []
 
     try:
-        # Note: mode is set at load time in current API.
-        # For simplicity we use the global converter (mode=auto by default).
-        # If you need per-request mode, create a short-lived converter.
-        for idx, page in converter.convert(tmp_path, max_pages=max_pages):
-            pages_out.append(_serialize_page(idx, page))
+        pages_out = run_convert(converter, tmp_path, mode, max_pages)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OCR failed: {str(e)}")
     finally:
@@ -252,7 +279,7 @@ async def ocr(
 
 
 @app.post("/ocr/image")
-async def ocr_image(
+def ocr_image(
     file: UploadFile = File(...),
     format: Literal["md", "text", "json"] = Form("md"),
 ):
@@ -264,7 +291,7 @@ async def ocr_image(
     filename = file.filename or "image"
     if Path(filename).suffix.lower() == ".pdf":
         raise HTTPException(status_code=400, detail="Use /ocr for PDF files")
-    return await ocr(file=file, format=format, mode="ocr", max_pages=1)
+    return ocr(file=file, format=format, mode="ocr", max_pages=1)
 
 
 if __name__ == "__main__":

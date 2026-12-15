@@ -1,7 +1,7 @@
 services:
   indra-ocr:
     build: .
-    image: indra-ocr-api:latest
+    image: indra-ocr-api:1.1.0
     container_name: indra-ocr-api
     ports:
       - "8000:8000"
@@ -10,9 +10,9 @@ services:
       - MAX_UPLOAD_MB=20
       - MAX_PAGES=50
       - PORT=8000
-    # Optional: persist model cache across rebuilds (speeds up rebuilds)
-    # volumes:
-    #   - hf-cache:/home/appuser/.cache/huggingface
+    # Persist model cache across rebuilds (speeds up rebuilds)
+    volumes:
+      - hf-cache:/home/appuser/.cache/huggingface
     restart: unless-stopped
     deploy:
       resources:
@@ -28,5 +28,5 @@ services:
       retries: 3
       start_period: 40s
 
-# volumes:
-#   hf-cache:
+volumes:
+  hf-cache:
